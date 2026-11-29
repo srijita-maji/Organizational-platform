@@ -40,8 +40,11 @@ public class EmployeeDashboardController {
                         +
                         "p.bio AS bio, p.linkedin AS linkedin, " +
                         "p.education AS education, p.work_experience AS workExperience, " +
-                        "p.department AS department, p.job_role AS jobRole " +
+                        "COALESCE(p.department, d.department_name) AS department, " +
+                        "COALESCE(p.job_role, des.designation_name) AS jobRole " +
                         "FROM employees e LEFT JOIN roles r ON r.role_id = e.role_id " +
+                        "LEFT JOIN departments d ON d.department_id = e.department_id " +
+                        "LEFT JOIN designations des ON des.designation_id = e.designation_id " +
                         "LEFT JOIN ed_employee_profiles p ON p.employee_id = e.employee_id " +
                         "WHERE e.employee_id = ?",
                 me);
@@ -60,27 +63,23 @@ public class EmployeeDashboardController {
                 first, last == null || last.isBlank() ? "-" : last, me);
         jdbc.update(
                 "INSERT INTO ed_employee_profiles " +
-                        "(employee_id, phone, location, bio, linkedin, education, work_experience, department, job_role) "
+                        "(employee_id, phone, location, bio, linkedin, education, work_experience) "
                         +
-                        "VALUES (?,?,?,?,?,?,?,?,?) " +
+                        "VALUES (?,?,?,?,?,?,?) " +
                         "ON DUPLICATE KEY UPDATE " +
                         "phone = VALUES(phone), " +
                         "location = VALUES(location), " +
                         "bio = VALUES(bio), " +
                         "linkedin = VALUES(linkedin), " +
                         "education = VALUES(education), " +
-                        "work_experience = VALUES(work_experience), " +
-                        "department = VALUES(department), " +
-                        "job_role = VALUES(job_role)",
+                        "work_experience = VALUES(work_experience)",
                 me,
                 text(body, "phone", 30, false),
                 text(body, "location", 100, false),
                 text(body, "bio", 1000, false),
                 text(body, "linkedin", 255, false),
                 text(body, "education", 500, false),
-                text(body, "workExperience", 1000, false),
-                text(body, "department", 100, false),
-                text(body, "jobRole", 100, false));
+                text(body, "workExperience", 1000, false));
         return profile();
     }
 
