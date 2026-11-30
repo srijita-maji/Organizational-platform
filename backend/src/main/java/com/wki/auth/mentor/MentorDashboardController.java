@@ -378,51 +378,115 @@ public class MentorDashboardController {
     }
 
     // ---------------------------------------------------------------- the mentor's
-    // profile: skills they teach
+    // profile: personal, professional, and skills they teach
     @GetMapping("/profile")
     public Map<String, Object> profile() {
         long me = current.id();
         Map<String, Object> out = new LinkedHashMap<>();
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT e.employee_id AS employeeId, e.first_name AS firstName, e.last_name AS lastName, " +
+                        "e.email AS email, e.status AS status, r.role_name AS role, ep.phone AS phone, ep.location AS location, " +
+                        "ep.bio AS bio, ep.linkedin AS linkedin, ep.education AS education, ep.work_experience AS workExperience, " +
+                        "COALESCE(ep.department, d.department_name) AS department, " +
+                        "COALESCE(ep.job_role, des.designation_name) AS jobRole " +
+                        "FROM employees e LEFT JOIN roles r ON r.role_id = e.role_id " +
+                        "LEFT JOIN departments d ON d.department_id = e.department_id " +
+                        "LEFT JOIN designations des ON des.designation_id = e.designation_id " +
+                        "LEFT JOIN ed_employee_profiles ep ON ep.employee_id = e.employee_id " +
+                        "WHERE e.employee_id = ?", me);
+        if (!rows.isEmpty()) {
+            out.putAll(rows.get(0));
+            String first = String.valueOf(rows.get(0).get("firstName"));
+            String last = rows.get(0).get("lastName") != null ? String.valueOf(rows.get(0).get("lastName")) : "";
+            out.put("name", (first + " " + (last.equals("-") ? "" : last)).trim());
+        }
+
         List<Map<String, Object>> p = jdbc
                 .queryForList("SELECT headline, accepting FROM ed_mentor_profiles WHERE employee_id = ?", me);
-        out.put("headline", p.isEmpty() ? "" : p.get(0).get("headline"));
-        out.put("accepting", p.isEmpty() || ((Number) p.get(0).get("accepting")).intValue() == 1);
+        out.put("headline", p.isEmpty() || p.get(0).get("headline") == null ? "" : p.get(0).get("headline"));
+        out.put("accepting", p.isEmpty() || p.get(0).get("accepting") == null || ((Number) p.get(0).get("accepting")).intValue() == 1);
         out.put("skillIds",
                 jdbc.queryForList("SELECT skill_id FROM ed_mentor_skills WHERE employee_id = ?", Long.class, me));
+        out.put("skills", jdbc.queryForList(
+                "SELECT s.skill_id AS skillId, s.skill_name AS skillName, s.category FROM ed_mentor_skills ms " +
+                        "JOIN ed_skills s ON s.skill_id = ms.skill_id WHERE ms.employee_id = ? ORDER BY s.category, s.skill_name", me));
         out.put("catalog", jdbc.queryForList(
                 "SELECT skill_id AS skillId, skill_name AS skillName, category FROM ed_skills ORDER BY category, skill_name"));
+
+        List<Map<String, Object>> certs = jdbc.queryForList(
+                "SELECT certification_id AS certId, title, issuer, credential_id AS credentialId, issue_date AS issueDate, " +
+                        "expiry_date AS expiryDate, credential_url AS credentialUrl FROM ed_certifications WHERE employee_id = ? ORDER BY issue_date DESC", me);
+        out.put("certifications", certs);
+
         return out;
     }
 
     /**
-     * Body: {skillIds:[...], headline, accepting}. Employees see these skills under
-     * Sharing and Mentorship.
+     * Body: {firstName, lastName, phone, location, bio, linkedin, education, workExperience, headline, accepting, skillIds}.
      */
     @PutMapping("/profile")
     @Transactional
     public Map<String, Object> saveProfile(@RequestBody Map<String, Object> body) {
         long me = current.id();
+
+        // 1. Update personal details if present
+        if (body.containsKey("firstName")) {
+            String first = text(body, "firstName", 100, true);
+            String last = text(body, "lastName", 100, false);
+            jdbc.update("UPDATE employees SET first_name = ?, last_name = ? WHERE employee_id = ?",
+                    first, last == null || last.isBlank() ? "-" : last, me);
+        }
+
+        // 2. Upsert employee profile details
+        jdbc.update("INSERT INTO ed_employee_profiles (employee_id, phone, location, bio, linkedin, education, work_experience) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+                "ON DUPLICATE KEY UPDATE " +
+                "phone = VALUES(phone), location = VALUES(location), bio = VALUES(bio), " +
+                "linkedin = VALUES(linkedin), education = VALUES(education), work_experience = VALUES(work_experience)",
+                me,
+                text(body, "phone", 30, false),
+                text(body, "location", 100, false),
+                text(body, "bio", 1000, false),
+                text(body, "linkedin", 255, false),
+                text(body, "education", 500, false),
+                text(body, "workExperience", 1000, false));
+
+        // 3. Upsert mentor profile details
         String headline = text(body, "headline", 200, false);
         boolean accepting = !Boolean.FALSE.equals(body.get("accepting"));
-        Set<Long> ids = new LinkedHashSet<>();
-        if (body.get("skillIds") instanceof List<?> l)
-            for (Object o : l)
-                if (o instanceof Number n)
-                    ids.add(n.longValue());
-        if (ids.size() > 30)
-            throw bad("Choose at most 30 skills");
-        for (Long id : ids) {
-            Integer ok = jdbc.queryForObject("SELECT COUNT(*) FROM ed_skills WHERE skill_id = ?", Integer.class, id);
-            if (ok == null || ok == 0)
-                throw bad("Unknown skill");
-        }
         jdbc.update("INSERT INTO ed_mentor_profiles (employee_id, headline, accepting) VALUES (?,?,?) " +
                 "ON DUPLICATE KEY UPDATE headline = VALUES(headline), accepting = VALUES(accepting)",
                 me, headline, accepting ? 1 : 0);
-        jdbc.update("DELETE FROM ed_mentor_skills WHERE employee_id = ?", me);
-        for (Long id : ids)
-            jdbc.update("INSERT INTO ed_mentor_skills (employee_id, skill_id) VALUES (?,?)", me, id);
-        return Map.of("message", "Profile saved", "skills", ids.size());
+
+        // 4. Update skills if provided
+        if (body.containsKey("skillIds")) {
+            Set<Long> ids = new LinkedHashSet<>();
+            if (body.get("skillIds") instanceof List<?> l) {
+                for (Object o : l) {
+                    if (o instanceof Number n) {
+                        ids.add(n.longValue());
+                    }
+                }
+            }
+            if (ids.size() > 30) {
+                throw bad("Choose at most 30 skills");
+            }
+            for (Long id : ids) {
+                Integer ok = jdbc.queryForObject("SELECT COUNT(*) FROM ed_skills WHERE skill_id = ?", Integer.class, id);
+                if (ok == null || ok == 0) {
+                    throw bad("Unknown skill");
+                }
+            }
+            jdbc.update("DELETE FROM ed_mentor_skills WHERE employee_id = ?", me);
+            for (Long id : ids) {
+                jdbc.update("INSERT INTO ed_mentor_skills (employee_id, skill_id) VALUES (?,?)", me, id);
+            }
+        }
+
+        Map<String, Object> updated = new LinkedHashMap<>(profile());
+        updated.put("message", "Profile saved");
+        return updated;
     }
 
     // ---------------------------------------------------------------- the mentor's
