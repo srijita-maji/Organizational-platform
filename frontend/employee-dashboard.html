@@ -436,32 +436,44 @@
   }
   /* Single-column, full-width chat message containers */
   .chat-log .msg {
-    display: block !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    min-height: auto !important;
-    margin: 0 !important;
-    padding: 18px 22px !important;
-    border-radius: 12px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    box-sizing: border-box !important;
     font-size: 14.5px !important;
     line-height: 1.65 !important;
     font-weight: 400 !important;
-    box-sizing: border-box !important;
     overflow-wrap: break-word !important;
     word-break: break-word !important;
+    margin: 0 !important;
   }
   .chat-log .msg.user {
+    align-self: flex-end !important;
+    width: fit-content !important;
+    max-width: 75% !important;
     background: var(--brand) !important;
     color: #FFFFFF !important;
-    white-space: pre-wrap !important;
+    padding: 12px 18px !important;
+    border-radius: 14px 14px 4px 14px !important;
     border: 1px solid var(--brand-dark) !important;
     box-shadow: 0 2px 6px rgba(11, 110, 117, 0.22) !important;
   }
+  .chat-log .msg.user .msg-meta {
+    display: none !important;
+  }
+  .chat-log .msg.user .msg-content {
+    color: #FFFFFF !important;
+    font-weight: 500 !important;
+    white-space: pre-wrap !important;
+  }
   .chat-log .msg.bot {
+    align-self: flex-start !important;
+    width: 100% !important;
+    max-width: 100% !important;
     background: #FFFFFF !important;
     color: var(--ink) !important;
     border: 1px solid var(--line) !important;
+    border-radius: 14px !important;
+    padding: 18px 22px !important;
     box-shadow: 0 1px 3px rgba(16, 28, 43, 0.05) !important;
   }
   .chat-log .msg.err {
@@ -1741,12 +1753,15 @@ function chatLogHtml() {
   // 1. AI welcome message (one full-width message bubble)
   const welcomeBubble = `<div class="msg bot msg-welcome">
     <div class="msg-meta"><span class="msg-badge">AI Assistant</span></div>
-    <p>Hi <strong>${name}</strong>. Ask me anything about the skills where you have a gap, for example why you missed a question or how to start learning a topic.</p>
+    <div class="msg-content">
+      <p>Hi <strong>${name}</strong>. Ask me anything about the skills where you have a gap, for example why you missed a question or how to start learning a topic.</p>
+    </div>
   </div>`;
 
   // 2. Suggested learning path (underneath the welcome message, not beside it)
   const pathBubble = `<div class="msg bot msg-path">
     <div class="msg-meta"><span class="msg-badge">Suggested Learning Path</span></div>
+    <div class="msg-content">
     ${firstGap 
       ? `<p>Based on your current role assessments, your primary skill gap is <strong>${esc(firstGap.skillName)}</strong> (Assessed: Level ${firstGap.selfLevel}/5, Target: Level ${firstGap.requiredLevel}/5 · Gap of ${firstGap.gap} level${firstGap.gap > 1 ? "s" : ""}).</p>
          <p><strong>Here is how you can begin:</strong></p>
@@ -1757,15 +1772,18 @@ function chatLogHtml() {
          </ul>`
       : `<p>A great way to improve your skills is by focusing on key competencies for your role as <strong>${esc(S.profile.jobRole || "Professional")}</strong>. Practice quizzes and explore tailored course paths.</p>`
     }
+    </div>
   </div>`;
 
   // 3. Assessment information (separate full-width message)
   const assessBubble = `<div class="msg bot msg-assessment">
     <div class="msg-meta"><span class="msg-badge">Assessment Information</span></div>
+    <div class="msg-content">
     ${g && g.assessed 
       ? `<p>You have assessed <strong>${Number(g.assessed)}</strong> skill${g.assessed > 1 ? "s" : ""} with <strong>${Number(g.gapCount)}</strong> open gap${g.gapCount === 1 ? "" : "s"} identified. Your average assessed level across all skills is <strong>${g.avgSelf}/5</strong>.</p>`
       : `<p>Since you are just getting started, try taking a baseline assessment in your dashboard. This will generate your first set of missed questions and help me give you personalized course recommendations.</p>`
     }
+    </div>
   </div>`;
 
   // 4. Subsequent AI responses & user questions (stacked vertically)
